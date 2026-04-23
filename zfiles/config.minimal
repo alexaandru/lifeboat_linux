@@ -2,13 +2,24 @@ CONFIG_INITRAMFS_SOURCE="../alpine-minirootfs"
 CONFIG_INITRAMFS_COMPRESSION_ZSTD=y
 CONFIG_KERNEL_ZSTD=y
 CONFIG_RD_ZSTD=y
+CONFIG_MODULE_COMPRESS=y
 CONFIG_MODULE_COMPRESS_ZSTD=y
 CONFIG_MODULE_DECOMPRESS=y
+
+# Alpine ships firmware as *.bin.zst; kernel needs this to load them
+CONFIG_FW_LOADER_COMPRESS=y
+CONFIG_FW_LOADER_COMPRESS_ZSTD=y
+
+# Needed for Designware I2C (which provides the bus hosting I2C-HID touchpads)
+CONFIG_COMMON_CLK=y
 
 CONFIG_DEFAULT_HOSTNAME="lifeboat"
 
 CONFIG_CMDLINE_BOOL=y
-CONFIG_CMDLINE="ipv6.disable=1 mitigations=off noresume"
+CONFIG_CMDLINE="ipv6.disable=1 mitigations=off noresume nowatchdog quiet loglevel=3 console=ttyS0 console=tty1 video=efifb:auto"
+
+CONFIG_IKCONFIG=y
+CONFIG_IKCONFIG_PROC=y
 
 # Enable NVME support
 CONFIG_BLK_DEV_NVME=y
@@ -21,6 +32,11 @@ CONFIG_CRYPTO_SHA256=y
 # Enable extra filesystems
 CONFIG_XFS_FS=m
 CONFIG_BTRFS_FS=m
+CONFIG_FUSE_FS=y
+
+# Force ZLIB_DEFLATE built-in (CRYPTO_DEFLATE=y selects ZLIB_DEFLATE=y)
+CONFIG_CRYPTO_DEFLATE=y
+CONFIG_ZLIB_DEFLATE=y
 
 
 ## VIDEO SECTION
@@ -43,8 +59,9 @@ CONFIG_DRM_FBDEV_OVERALLOC=100
 # The laptop still uses (i915drmfb) as it's baked into the kernel by default (CONFIG_DRM_I915)
 CONFIG_DRM_SIMPLEDRM=y
 CONFIG_SYSFB_SIMPLEFB=y
-# Disable intel driver as SimpleDRM works too (saves 2Mb)
-CONFIG_DRM_I915=n
+# Build i915 as a module (loaded only on Intel hosts; avoids defconfig
+# sub-option orphan warnings that =n would otherwise trigger).
+CONFIG_DRM_I915=m
 
 # These provide video support trough frambuffer (efifb) when DRM is not enabled.
 CONFIG_FB=y

@@ -1,0 +1,14 @@
+#!/bin/sh
+
+# optional bookkeeping
+setfont /usr/share/consolefonts/spleen-16x32.psfu.gz
+
+# sane minimal environment
+export TERM=linux
+export HOME=/root
+export USER=root
+
+cd
+
+# become a real login shell
+exec /bin/sh -l

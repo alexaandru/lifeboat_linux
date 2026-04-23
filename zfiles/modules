@@ -1,0 +1,5 @@
+# Force-load at boot so USB ethernet / common dongles come up before networking.
+r8152
+cdc_ether
+asix
+ax88179_178a

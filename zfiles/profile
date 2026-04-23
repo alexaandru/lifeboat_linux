@@ -1,8 +1,20 @@
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export TERM=linux
 export PAGER=less
+export EDITOR=nano
+export VISUAL=nano
 export PS1='\h:\w\$ '
 umask 022
+
+# Wake the backlight up (amdgpu often leaves it at a dim default after KMS handover)
+for bl in /sys/class/backlight/*/brightness; do
+    max=$(cat "${bl%/brightness}/max_brightness" 2>/dev/null) && echo "$max" > "$bl" 2>/dev/null
+done
+
+# XDG runtime dir — no logind on this system, so we set it by hand
+export XDG_RUNTIME_DIR=/run/user/$(id -u)
+mkdir -m 0700 -p "$XDG_RUNTIME_DIR"
+chown $(id -u):$(id -g) "$XDG_RUNTIME_DIR"
 
 for script in /etc/profile.d/*.sh ; do
         if [ -r $script ] ; then
@@ -12,4 +24,18 @@ done
 
 if [ -f /root/UserScripts/init ]; then
         . /root/UserScripts/init
+fi
+
+apktop () {
+  apk info -es \* | \
+    awk '/:$/ {p=$1; sub(/:$/,"",p); next} NF && p {print $(NF-1) $NF"\t"p; p=""}' | \
+    sort -h | \
+    tac | \
+    head -n${1:-10}
+}
+
+if [ "$(tty)" = "/dev/ttyS0" ]; then
+    rows=$(grep -o 'rows=[0-9]*' /proc/cmdline | cut -d= -f2)
+    cols=$(grep -o 'cols=[0-9]*' /proc/cmdline | cut -d= -f2)
+    [ -n "$rows" ] && [ -n "$cols" ] && stty rows "$rows" cols "$cols"
 fi

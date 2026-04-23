@@ -1,6 +1,9 @@
-#!/bin/bash
+#!/bin/sh
 
 set -e
+
+# Host BC_ENV_ARGS (personal bc.rc) must not break kernel's bc invocations.
+unset BC_ENV_ARGS
 
 cd ./build
 
@@ -12,9 +15,9 @@ DEVCONSOLE="$ROOTFS/dev/console"
 MODULESPATH="$ROOTFS/lib/modules/"
 DEVURANDOM="$ROOTFS/dev/urandom"
 
-# Kernel variables
-KERNELVERSION="$(ls -d linux-* | awk '{print $1}' | head -1 | cut -d- -f2)"
+# Kernel variables — follow the linux symlink (not an arbitrary linux-* dir)
 KERNELPATH="linux"
+KERNELVERSION="$(readlink "$KERNELPATH" | sed 's/^linux-//')"
 export INSTALL_MOD_PATH="../$ROOTFS/"
 
 # Build threads equall CPU cores
@@ -42,8 +45,8 @@ echo "   LifeboatLinux.efi  "
 echo "----------------------------------------------------"
 echo -e "Checking root filesystem\n"
 
-# Clearing apk cache 
-if [ "$(ls -A $CACHEPATH)" ]; then 
+# Clearing apk cache
+if [ "$(ls -A $CACHEPATH)" ]; then
     echo -e "Apk cache folder is not empty: $CACHEPATH \nRemoving cache...\n"
     rm $CACHEPATH*
 fi
@@ -54,9 +57,9 @@ if [ -f $SHELLHISTORY ]; then
     rm $SHELLHISTORY
 fi
 
-# Clearing kernel modules folder 
+# Clearing kernel modules folder
 mkdir -p $MODULESPATH
-if [ "$(ls -A $MODULESPATH)" ]; then 
+if [ "$(ls -A $MODULESPATH)" ]; then
     echo -e "Kernel modules folder is not empty: $MODULESPATH \nRemoving modules...\n"
     rm -r $MODULESPATH*
 fi
@@ -84,8 +87,11 @@ fi
 echo -e "Uncompressed root filesystem size WITHOUT kernel modules: $(du -sh $ROOTFS | cut -f1)\n"
 
 
-cd $KERNELPATH 
+cd $KERNELPATH
 
+# Wipe initramfs build cache — forces regeneration from current rootfs state
+# (otherwise stale Makefile rules from a prior failed build reference old paths)
+rm -f usr/initramfs_data.cpio usr/.initramfs_data.cpio.d
 
 ##########################
 # Bulding kernel
@@ -106,7 +112,7 @@ nice -19 make -s modules -j$THREADS
 echo "----------------------------------------------------"
 echo -e "$(eval $DATE_CMD)  Copying kernel modules in root filesystem\n"
 nice -19 make -s modules_install
-echo -e "$(eval $DATE_CMD) Uncompressed root filesystem size WITH kernel modules: $(du -sh $DESTDIR | cut -f1)\n"
+echo -e "$(eval $DATE_CMD) Uncompressed root filesystem size WITH kernel modules: $(du -sh $INSTALL_MOD_PATH | cut -f1)\n"
 
 
 # Creating modules.dep
@@ -126,7 +132,8 @@ nice -19 make -s -j$THREADS
 # Get builded file
 ##########################
 
-TARGET_FILE=$(realpath ../../dist/LifeboatLinux.efi)
+mkdir -p ../../dist
+TARGET_FILE="../../dist/LifeboatLinux.efi"
 cp arch/x86/boot/bzImage $TARGET_FILE
 echo "----------------------------------------------------"
 echo -e "\n$(eval $DATE_CMD) Builded successfully: $TARGET_FILE\n"

@@ -1,0 +1,30 @@
+#!/sbin/openrc-run
+description="Background ethernet detection and DHCP (non-blocking)"
+name="Lifeboat ethernet wait"
+
+depend() {
+    after modules hwdrivers
+}
+
+start() {
+    ebegin "Starting background ethernet detection"
+    (
+        n=0
+        while [ $n -lt 20 ]; do
+            for iface in /sys/class/net/eth*; do
+                [ -e "$iface" ] || continue
+                name=$(basename "$iface")
+                sleep 1
+                ifup "$name" >/dev/null 2>&1 && exit 0
+            done
+            sleep 1
+            n=$((n + 1))
+        done
+        echo "lifeboat: no ethernet detected after 20s" > /dev/console
+    ) &
+    eend 0
+}
+
+stop() {
+    return 0
+}

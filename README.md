@@ -1,69 +1,59 @@
 ## Lifeboat Linux
 
-Live linux distro combined in one ~35MB file. Runs as a EFI binary so it should run on any UEFI computer (PC or Mac) without installation. Just copy one file to EFI system partition and boot.
+Minimal rescue system as a single EFI binary (~30MB). Copy it to an ESP and boot — no live USB.
 
 <img width="200px" alt="Lifeboat Linux" src="lifeboat.png" />
 
 **Download:** https://github.com/hugochinchilla/lifeboat_linux/releases
 
-
-## Motivation
-
-Sometimes I mess my computer and need to use a live USB to be able to access my filesystem and edit some config file to bring it back to life.
-
-I was inspired by [OneFileLinux](https://github.com/zhovner/OneFileLinux) to create a minimal rescue system based on that idea so I don't need a live USB anymore. 
+Inspired by [OneFileLinux](https://github.com/zhovner/OneFileLinux); also see [OneRecovery](https://github.com/D4rk4/OneRecovery).
 
 
-**Acknowledgments:**
+## Build
 
-- [Zhovner](https://github.com/zhovner/OneFileLinux) for OneFileLinux. 
-- [D4rk4](https://github.com/D4rk4/OneRecovery) for it's OneFileLinux fork with updated kernel and alpine versions.
-
-
-## What to expect
-
-This distro can be used to access your filesystem and perform basic tasks as edit config files. It can be also handy to resize partitions.
-
-Cabled networking is supported, wireless support is not due to the need to add too many drivers and firmwares, maybe some day I will make an extended variant with wireless support.
-
-**What's included?:**
-
-- parted
-- efibootmgr
-- filesystems: ext4, ext3, btrfs, xfs, dos and their related utilities.
-- lvm2
-- mdadm
-- dmraid
-- dm-crypt
-- cryptsetup
-- gptfdisk
-- fdisk
-
-
-## Building
-
-```
-make clean build
+```sh
+make help          # what you can run
+make build         # → dist/LifeboatLinux.efi
+make KERNEL_VER=7.2.15 build   # pin kernel (default: latest stable)
+make boot          # QEMU serial (uses existing EFI; does not rebuild)
+make test          # OVMF + ESP (uses existing EFI; does not rebuild)
 ```
 
-The look in dist folder for `LifeboatLinux.efi`
+Stages are stamp-based: unchanged inputs skip fetch / apk / overlay / kconfig. Prefer `make clean build` when the tree may be contaminated.
 
 
-**Incremental builds**
+## Machine-local kernel config
 
-Incremental buils are possible for quick iterations but are prone to contamination by the previous build process. Just do `make build`.
+Shared kernel policy lives in `zfiles/config.minimal`. Optional per-machine overrides go in `zfiles/config.local` (gitignored).
 
-Depending on what you are trying to do you may need to make some manual cleanup first on the rootfs dir, if you know what you are doing it will probably be ok for testing, but always prefer a clean build for final use.
+```sh
+cp zfiles/config.local.example zfiles/config.local
+# edit CONFIG_* for your GPU / NIC / laptop quirks
+make build
+```
+
+Merge order: `defconfig` → initramfs UID/GID fragment → `config.minimal` → `config.local` (last wins). Only kernel `CONFIG_*` symbols are affected — not apk packages or other `zfiles/` overlay files.
+
+After changing fragments, `make kconfig` or `make build` re-merges. Confirm with `grep CONFIG_FOO build/linux/.config`; `merge_config.sh` can drop symbols when dependencies conflict.
 
 
-## Installing
+## Install
 
-Get the EFI file (or build it) and drop it in your EFI folder. If using secure boot remember to sign it. I won't cover how to add it to your bootloader because there are many possible setups to cover it here.
+```sh
+sudo install -D dist/LifeboatLinux.efi /boot/efi/EFI/Lifeboat/LifeboatLinux.efi
+sudo efibootmgr --create --disk /dev/nvme0n1 --part 1 \
+  --label "Lifeboat Linux" --loader '\EFI\Lifeboat\LifeboatLinux.efi'
+```
 
-## User customization
+Adjust `--disk` / `--part` for your ESP. Sign first if Secure Boot is on. Or `make install` to copy to `/boot/LifeboatLinux.efi` (previous image saved as `LifeboatLinux-old.efi`).
 
-You can place a directory in your ESP partition with custom scripts, notes, or whatever you want.
 
-Place custom resources on `(ESP partition)/EFI/Boot/Lifeboat/UserScripts`.
+## UserScripts
 
-If you create a special file named `init` this file will be executed by the shell on login, you can use it to customize the keyboard layout, font-size, set custom shell aliases, etc.
+On the ESP, put files under `EFI/Boot/Lifeboat/UserScripts/`. They are copied to `/root/UserScripts/` at boot. An `init` file there is sourced on login (keymap, aliases, …). See `zfiles/resources/PersistentStorage.md`.
+
+
+## Docs
+
+- `docs/` — kernel/graphics notes
+- `zfiles/resources/` — in-image howtos (wifi, parted, LUKS, …)

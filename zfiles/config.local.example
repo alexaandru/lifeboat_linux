@@ -1,0 +1,31 @@
+# Machine-local kernel fragment (optional)
+#
+# Copy to config.local and edit:
+#   cp zfiles/config.local.example zfiles/config.local
+#
+# config.local is gitignored. Builds without it use only config.minimal.
+#
+# Merge order (see make kconfig / 04_kernel_config.sh):
+#   1. defconfig
+#   2. config.initramfs_root  (UID/GID for the embedded rootfs)
+#   3. zfiles/config.minimal  (shared Lifeboat policy)
+#   4. zfiles/config.local    (this file — wins on conflicts)
+#
+# After edits:  make kconfig   or   make build
+# Check that symbols stuck:  grep CONFIG_FOO build/linux/.config
+# merge_config.sh may drop or rewrite options when dependencies disagree;
+# warnings during kconfig are normal — verify .config if something is missing.
+#
+# This file only affects kernel CONFIG_*. It does not change apk packages
+# (02_chrootandinstall.sh) or the rootfs overlay (other files under zfiles/).
+#
+# Syntax: one constraint per line (Kconfig fragment style)
+#   CONFIG_FOO=y
+#   CONFIG_BAR=m
+#   # CONFIG_BAZ is not set
+
+## Examples — replace with your hardware
+
+# CONFIG_DRM_AMDGPU=y
+# CONFIG_USB_RTL8152=m
+# CONFIG_MT7921E=m
