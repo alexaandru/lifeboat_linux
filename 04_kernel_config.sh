@@ -43,11 +43,13 @@ do
 		fail=1
 	fi
 done
-if [ -f ../../zfiles/config.local ] && grep -q '^CONFIG_DRM_AMDGPU=y' ../../zfiles/config.local; then
-	if ! grep -qxF 'CONFIG_DRM_AMDGPU=y' .config; then
-		echo "ERROR: config.local requested CONFIG_DRM_AMDGPU=y but it is not set" >&2
-		fail=1
-	fi
+if [ -f ../../zfiles/config.local ]; then
+	for want in CONFIG_DRM_AMDGPU=y CONFIG_DRM_AMDGPU=m; do
+		if grep -q "^$want$" ../../zfiles/config.local && ! grep -qxF "$want" .config; then
+			echo "ERROR: config.local requested $want but it is not set" >&2
+			fail=1
+		fi
+	done
 fi
 [ -z "$fail" ] || exit 1
 echo "Kernel config OK."

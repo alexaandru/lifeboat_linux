@@ -1,44 +1,54 @@
 ## GUI (runtime): mango + noctalia + ghostty
 
-The EFI stays lean. GUI packages are listed in `/etc/apk/world.gui`
-(edge main + community + testing). Pull them when you have network.
+The EFI stays lean. After boot with network, install and start the stack:
+
+    doas setup-gui
+
+That installs the compositor packages (hardcoded in the script), enables
+**eudev** (sysinit) and **dbus / seatd / bluetooth** (boot) the same way the
+old baked GUI image did, and verifies `/run/dbus/system_bus_socket` and
+`/run/seatd.sock` exist.
+
+RAM root: installs are lost on reboot — re-run `setup-gui` after each boot
+(or automate via UserScripts).
 
 
-### Enable
+### After setup
 
-    gui
-
-That runs `apk add -t gui …`, enables dbus/seatd/bluetooth, and starts them.
-On the next tty1 login, `mango` auto-starts. Or launch manually:
+On tty1, log out/in — profile auto-starts mango when `seatd` is up. Or:
 
     dbus-run-session -- mango
 
-tty2–6 stay plain consoles for rescue work.
-
-
-### Disable
-
-    apk del gui
+tty2–6 stay plain consoles.
 
 
 ### Bluetooth mouse
 
-`btusb` / `btmtk` / `uhid` are in `/etc/modules`. After `gui`:
+`btusb` / `btmtk` / `uhid` are in `/etc/modules`. After `setup-gui`:
 
     bluetoothctl
     # power on / scan on / pair / trust / connect
 
-BlueZ AutoEnable is on (`/etc/bluetooth/main.conf`).
-
 
 ### Config
 
-Mango config is copied at **build** from `$XDG_CONFIG_HOME/mango`
-(into `/root/.config/mango`). Rebuild after editing your host config.
+Mango config is copied at **build** from `$XDG_CONFIG_HOME/mango` into
+`/home/lifeboat/.config/mango` (and `/root/.config/mango`). Rebuild after
+editing the host config.
 
 
 ### Troubleshooting
 
-    rc-service seatd status
+    ls -l /run/dbus/system_bus_socket /run/seatd.sock
+    ls -ld /run/user/$(id -u)
     rc-service dbus status
+    rc-service seatd status
     dmesg | grep -iE 'amdgpu|firmware|drm|bluetooth|btusb'
+
+If OpenRC says "already started" but sockets are missing:
+
+    doas rc-service dbus zap && doas rc-service dbus start
+    doas rc-service seatd zap && doas rc-service seatd start
+
+Home must be owned by lifeboat (`doas chown -R lifeboat:lifeboat /home/lifeboat`).
+apk on this RAM root needs `--force-non-repository` (setup-gui passes it).

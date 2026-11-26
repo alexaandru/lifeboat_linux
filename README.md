@@ -21,7 +21,7 @@ make test          # OVMF + ESP (uses existing EFI; does not rebuild)
 
 Stages are stamp-based: unchanged inputs skip fetch / apk / overlay / kconfig. Prefer `make clean build` when the tree may be contaminated.
 
-Optional GUI (mango + noctalia + ghostty): after boot with network, run `gui` (`/etc/apk/world.gui`, edge testing enabled). Build copies `$XDG_CONFIG_HOME/mango` into the image. See `zfiles/resources/gui.md`.
+Optional GUI (mango + noctalia + ghostty): after boot with network, run `doas setup-gui`. Build copies `$XDG_CONFIG_HOME/mango` into the image. See `zfiles/resources/gui.md`.
 
 
 ## Machine-local kernel config

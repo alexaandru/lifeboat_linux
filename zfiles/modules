@@ -4,6 +4,11 @@ cdc_ether
 asix
 ax88179_178a
 
+# Touchpad / sensor hub (from working lb_gui variant — Vivobook etc.)
+amd_sfh
+i2c_hid_acpi
+hid_multitouch
+
 # Bluetooth — USB transport + MediaTek firmware loader + userspace HID (BLE mice)
 btusb
 btmtk

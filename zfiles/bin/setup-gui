@@ -1,0 +1,156 @@
+#!/bin/sh
+# Install and start the runtime GUI stack (mango + noctalia + ghostty).
+# Pattern taken from the working lb_gui variant: seatd/dbus/bluetooth on
+# boot runlevel, eudev in sysinit, sockets verified before claiming success.
+#
+# Usage (as root):  setup-gui
+#        (as user):  doas setup-gui
+#
+# RAM root: packages are ephemeral; re-run after reboot (or bake later).
+set -e
+
+[ "$(id -u)" -eq 0 ] || {
+	echo "run as root:  doas setup-gui" >&2
+	exit 1
+}
+
+if ! grep -q 'edge/testing' /etc/apk/repositories 2>/dev/null; then
+	echo "ERROR: edge/testing missing from /etc/apk/repositories" >&2
+	echo "       expected main + community + testing (shipped by the image)" >&2
+	exit 1
+fi
+
+echo "Updating apk indexes..."
+apk update
+
+# Hardcoded set (no world.gui). Core compositor stack + what the working
+# variant enabled at build time (mesa/wayland/seatd/dbus/eudev/bluez/fw).
+# noctalia wants elogind+polkit; seat backend stays seatd.
+echo "Installing GUI packages..."
+apk add --force-non-repository \
+	mangowm \
+	noctalia \
+	ghostty \
+	mesa-dri-gallium \
+	mesa-egl \
+	mesa-gbm \
+	mesa-gl \
+	wayland \
+	wayland-protocols \
+	libxkbcommon \
+	seatd \
+	seatd-openrc \
+	dbus \
+	dbus-openrc \
+	eudev \
+	eudev-openrc \
+	elogind \
+	elogind-openrc \
+	polkit \
+	bluez \
+	bluez-openrc \
+	linux-firmware-amdgpu \
+	linux-firmware-mediatek \
+	libinput \
+	xkeyboard-config \
+	fuse3 \
+	brightnessctl \
+	wl-clipboard
+
+# Font package name drifts on edge; do not fail the whole setup.
+apk add --force-non-repository ttf-dejavu 2>/dev/null || \
+	apk add --force-non-repository font-dejavu 2>/dev/null || \
+	echo "WARNING: no dejavu font package found (continuing)" >&2
+
+# Lifeboat XDG dir — elogind as root often only creates /run/user/0
+if id lifeboat >/dev/null 2>&1; then
+	uid=$(id -u lifeboat)
+	gid=$(id -g lifeboat)
+	mkdir -p /run/user
+	chmod 755 /run/user
+	mkdir -p "/run/user/$uid"
+	chown "$uid:$gid" "/run/user/$uid"
+	chmod 700 "/run/user/$uid"
+fi
+
+# Enable like the working variant: udev* in sysinit, seatd/dbus/bt in boot.
+ensure_link() {
+	lvl=$1
+	svc=$2
+	[ -e /etc/init.d/"$svc" ] || return 0
+	mkdir -p /etc/runlevels/"$lvl"
+	ln -sfn /etc/init.d/"$svc" /etc/runlevels/"$lvl"/"$svc"
+}
+
+ensure_link sysinit udev
+ensure_link sysinit udev-trigger
+ensure_link sysinit udev-settle
+ensure_link boot dbus
+ensure_link boot seatd
+ensure_link boot bluetooth
+ensure_link default elogind
+
+# OpenRC on tmpfs /run often marks "started" with no socket — zap then start.
+start_checked() {
+	svc=$1
+	sock=$2
+	[ -e /etc/init.d/"$svc" ] || {
+		echo "WARNING: no /etc/init.d/$svc" >&2
+		return 0
+	}
+	if [ -n "$sock" ] && [ ! -e "$sock" ]; then
+		rc-service "$svc" zap 2>/dev/null || true
+	fi
+	if ! rc-service "$svc" restart 2>/dev/null && ! rc-service "$svc" start; then
+		echo "ERROR: failed to start $svc" >&2
+		rc-service "$svc" status 2>&1 || true
+		return 1
+	fi
+	if [ -n "$sock" ]; then
+		# Give the daemon a moment to bind
+		i=0
+		while [ "$i" -lt 10 ]; do
+			[ -e "$sock" ] && break
+			sleep 1
+			i=$((i + 1))
+		done
+
+		if [ ! -e "$sock" ]; then
+			echo "ERROR: $svc running but $sock missing" >&2
+			rc-service "$svc" status 2>&1 || true
+			ps | grep -E "[d]bus|[s]eatd" || true
+			return 1
+		fi
+	fi
+	echo "OK  $svc ${sock:+($sock)}"
+}
+
+# Reload amdgpu now that linux-firmware-amdgpu is installed (at boot it may
+# have failed to probe without firmware, leaving simpledrm active).
+if modinfo amdgpu >/dev/null 2>&1; then
+	echo "Loading amdgpu with newly installed firmware..."
+	modprobe -r amdgpu 2>/dev/null || true
+	modprobe amdgpu 2>/dev/null || echo "WARNING: modprobe amdgpu failed (check dmesg)" >&2
+fi
+
+echo "Starting device + session services..."
+# udev first (working variant sysinit order), then dbus → seatd → elogind → bt
+start_checked udev ""
+start_checked udev-trigger ""
+start_checked udev-settle ""
+start_checked dbus /run/dbus/system_bus_socket
+start_checked seatd /run/seatd.sock
+start_checked elogind ""
+start_checked bluetooth ""
+
+echo
+echo "setup-gui finished."
+echo "  dbus:   $(ls /run/dbus/system_bus_socket 2>/dev/null || echo MISSING)"
+echo "  seatd:  $(ls /run/seatd.sock 2>/dev/null || echo MISSING)"
+if id lifeboat >/dev/null 2>&1; then
+	echo "  XDG:    $(ls -ld /run/user/$(id -u lifeboat) 2>/dev/null || echo MISSING)"
+fi
+echo
+echo "On tty1: log out/in (autostarts mango), or run:"
+echo "  dbus-run-session -- mango"
+echo "Tear down packages later with:  apk del mangowm noctalia ghostty seatd dbus eudev elogind bluez"
