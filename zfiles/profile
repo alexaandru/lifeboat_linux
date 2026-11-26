@@ -11,19 +11,28 @@ for bl in /sys/class/backlight/*/brightness; do
     max=$(cat "${bl%/brightness}/max_brightness" 2>/dev/null) && echo "$max" > "$bl" 2>/dev/null
 done
 
-# XDG runtime dir — no logind on this system, so we set it by hand
-export XDG_RUNTIME_DIR=/run/user/$(id -u)
-mkdir -m 0700 -p "$XDG_RUNTIME_DIR"
-chown $(id -u):$(id -g) "$XDG_RUNTIME_DIR"
+# XDG runtime dir under /run/user/<uid>. OpenRC xdg-runtime creates it as
+# root; if missing (service order), use passwordless doas — never /tmp.
+export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+if [ ! -d "$XDG_RUNTIME_DIR" ]; then
+	if command -v doas >/dev/null 2>&1; then
+		doas mkdir -p /run/user "$XDG_RUNTIME_DIR"
+		doas chown "$(id -u):$(id -g)" "$XDG_RUNTIME_DIR"
+		doas chmod 700 "$XDG_RUNTIME_DIR"
+	fi
+fi
+
 
 for script in /etc/profile.d/*.sh ; do
-        if [ -r $script ] ; then
-                . $script
-        fi
+	if [ -r "$script" ] ; then
+		. "$script"
+	fi
 done
 
-if [ -f /root/UserScripts/init ]; then
-        . /root/UserScripts/init
+if [ -f "$HOME/UserScripts/init" ]; then
+	. "$HOME/UserScripts/init"
+elif [ -f /root/UserScripts/init ]; then
+	. /root/UserScripts/init
 fi
 
 apktop () {
@@ -38,4 +47,13 @@ if [ "$(tty)" = "/dev/ttyS0" ]; then
     rows=$(grep -o 'rows=[0-9]*' /proc/cmdline | cut -d= -f2)
     cols=$(grep -o 'cols=[0-9]*' /proc/cmdline | cut -d= -f2)
     [ -n "$rows" ] && [ -n "$cols" ] && stty rows "$rows" cols "$cols"
+fi
+
+# Auto-start mango only on tty1 when installed. Require seatd so a failed
+# compositor does not respawn-loop the autologin getty.
+if [ "$(tty)" = "/dev/tty1" ] && [ -z "$WAYLAND_DISPLAY" ] && \
+   command -v mango >/dev/null 2>&1 && \
+   [ -S /run/seatd.sock ]; then
+	export LIBSEAT_BACKEND="${LIBSEAT_BACKEND:-seatd}"
+	exec dbus-run-session -- mango
 fi

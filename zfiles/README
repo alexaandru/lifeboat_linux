@@ -1,4 +1,5 @@
 # Lifeboat Linux
 
-See inside `/root/resources` for available manuals.
+Logged in as `lifeboat` (passwordless `doas` for root).
 
+See `~/resources` for manuals.

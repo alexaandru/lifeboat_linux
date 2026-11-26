@@ -94,7 +94,7 @@ boot: ## Boot existing EFI in QEMU (serial); does not rebuild
 	$(require-efi)
 	@qemu-system-x86_64 -enable-kvm -cpu host -m 6G -kernel dist/LifeboatLinux.efi \
 		-display none -serial stdio \
-		-append "rows=$(shell tput lines) cols=$(shell tput cols)"
+		-append "console=ttyS0,115200 rows=$(shell tput lines) cols=$(shell tput cols)"
 	@reset
 
 test: ## Boot existing EFI via OVMF + ESP; does not rebuild

@@ -6,8 +6,8 @@ HOSTNAME=lifeboat
 echo "$HOSTNAME" > build/alpine-minirootfs/etc/hostname
 # Replace any previous lifeboat hosts line so re-runs stay idempotent
 if [ -f build/alpine-minirootfs/etc/hosts ]; then
-  grep -v '[[:space:]]lifeboat[[:space:]]' build/alpine-minirootfs/etc/hosts > build/alpine-minirootfs/etc/hosts.tmp || true
-  mv build/alpine-minirootfs/etc/hosts.tmp build/alpine-minirootfs/etc/hosts
+	grep -v '[[:space:]]lifeboat[[:space:]]' build/alpine-minirootfs/etc/hosts > build/alpine-minirootfs/etc/hosts.tmp || true
+	mv build/alpine-minirootfs/etc/hosts.tmp build/alpine-minirootfs/etc/hosts
 fi
 echo "127.0.0.1     $HOSTNAME   $HOSTNAME" >> build/alpine-minirootfs/etc/hosts
 
@@ -15,12 +15,15 @@ echo "127.0.0.1     $HOSTNAME   $HOSTNAME" >> build/alpine-minirootfs/etc/hosts
 cp -p zfiles/services/* ./build/alpine-minirootfs/etc/init.d/
 
 # Enable services (devtmpfs + OpenRC devfs/hwdrivers; no eudev/haveged)
-mkdir -p ./build/alpine-minirootfs/etc/runlevels/boot
+mkdir -p ./build/alpine-minirootfs/etc/runlevels/sysinit \
+	./build/alpine-minirootfs/etc/runlevels/boot
 ln -fs /etc/init.d/devfs ./build/alpine-minirootfs/etc/runlevels/sysinit/devfs
 ln -fs /etc/init.d/dmesg ./build/alpine-minirootfs/etc/runlevels/sysinit/dmesg
 ln -fs /etc/init.d/syslog ./build/alpine-minirootfs/etc/runlevels/sysinit/syslog
 ln -fs /etc/init.d/hwdrivers ./build/alpine-minirootfs/etc/runlevels/sysinit/hwdrivers
 ln -fs /etc/init.d/userscripts ./build/alpine-minirootfs/etc/runlevels/sysinit/userscripts
+# /run/user/<uid> for lifeboat (profile XDG_RUNTIME_DIR); no elogind
+ln -fs /etc/init.d/xdg-runtime ./build/alpine-minirootfs/etc/runlevels/sysinit/xdg-runtime
 
 # Force-load common USB ethernet modules early (before networking runs)
 ln -fs /etc/init.d/modules ./build/alpine-minirootfs/etc/runlevels/sysinit/modules
@@ -42,29 +45,75 @@ cat zfiles/motd > build/alpine-minirootfs/etc/motd
 mkdir -p build/alpine-minirootfs/etc/conf.d
 cat zfiles/consolefont > build/alpine-minirootfs/etc/conf.d/consolefont
 
+# Passwordless doas for lifeboat
+mkdir -p ./build/alpine-minirootfs/etc/doas.d
+cp zfiles/doas.d/lifeboat.conf ./build/alpine-minirootfs/etc/doas.d/lifeboat.conf
+chmod 600 ./build/alpine-minirootfs/etc/doas.d/lifeboat.conf
+
 # Init process
 cat zfiles/init > build/alpine-minirootfs/init
 chmod +x build/alpine-minirootfs/init
 
-# Resources for the user
+# Resources into the tree before chroot ownership fixups
+mkdir -p build/alpine-minirootfs/home/lifeboat
+cp zfiles/README build/alpine-minirootfs/home/lifeboat/
+rm -rf build/alpine-minirootfs/home/lifeboat/resources
+cp -r zfiles/resources build/alpine-minirootfs/home/lifeboat/
 cp zfiles/README build/alpine-minirootfs/root/
+rm -rf build/alpine-minirootfs/root/resources
 cp -r zfiles/resources build/alpine-minirootfs/root/
 
 # nano config (global)
 cat zfiles/nanorc > build/alpine-minirootfs/etc/nanorc
 
 # sysctl
+mkdir -p build/alpine-minirootfs/etc/sysctl.d
 cat zfiles/sysctl.conf > build/alpine-minirootfs/etc/sysctl.d/lifeboat.conf
 
 mkdir -p build/alpine-minirootfs/boot
 cat zfiles/fstab > build/alpine-minirootfs/etc/fstab
 
-# shell wrapper
+# shell wrapper (optional rescue path; primary login is agetty → lifeboat)
+mkdir -p build/alpine-minirootfs/usr/local/bin
 cat zfiles/shw > build/alpine-minirootfs/usr/local/bin/shw
 chmod +x build/alpine-minirootfs/usr/local/bin/shw
 
-# Remove unused top-level directories
-rmdir -p build/alpine-minirootfs/{home,mnt,media,opt,srv} 2>/dev/null || true
+# Remove unused top-level directories (keep home for lifeboat)
+rmdir -p build/alpine-minirootfs/{mnt,media,opt,srv} 2>/dev/null || true
+
+# Create lifeboat user (Wayland-ready groups; doas for root).
+# Absolute chroot: Make's PATH often omits /usr/sbin.
+unshare -mr /usr/sbin/chroot build/alpine-minirootfs /bin/ash <<'EOF'
+set -e
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# seat exists once seatd is installed; create early so base is ready for GUI
+grep -q '^seat:' /etc/group || addgroup -S seat
+
+if ! id lifeboat >/dev/null 2>&1; then
+	# Home already exists from the host-side copy; -H skips homedir create.
+	adduser -D -H -h /home/lifeboat -s /bin/ash lifeboat
+fi
+# Ensure shadow line (busybox adduser -H can omit it)
+grep -q '^lifeboat:' /etc/shadow || \
+	echo 'lifeboat::19000:0:99999:7:::' >> /etc/shadow
+passwd -d lifeboat >/dev/null
+
+for g in wheel video audio input netdev seat; do
+	grep -q "^$g:" /etc/group || continue
+	addgroup lifeboat "$g" 2>/dev/null || true
+done
+
+# Under unshare -mr only uid 0 is mapped; chown to 1000 often fails.
+# Host build user is typically uid 1000, matching lifeboat — leave ownership as-is.
+mkdir -p /home/lifeboat
+chown -R lifeboat:lifeboat /home/lifeboat 2>/dev/null || true
+EOF
+
+# /tmp must be world-writable sticky (build host uid ownership is 755 otherwise)
+mkdir -p ./build/alpine-minirootfs/tmp
+chmod 1777 ./build/alpine-minirootfs/tmp
 
 # create login.defs to avoid errors
 touch ./build/alpine-minirootfs/etc/login.defs
+

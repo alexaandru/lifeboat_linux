@@ -15,13 +15,18 @@ DEVCONSOLE="$ROOTFS/dev/console"
 MODULESPATH="$ROOTFS/lib/modules/"
 DEVURANDOM="$ROOTFS/dev/urandom"
 
-# Kernel variables — follow the linux symlink (not an arbitrary linux-* dir)
+# Kernel variables — follow the linux symlink (not an arbitrary leftover linux-* dir)
 KERNELPATH="linux"
 KERNELVERSION="$(readlink "$KERNELPATH" | sed 's/^linux-//')"
 export INSTALL_MOD_PATH="../$ROOTFS/"
 
-# Build threads equall CPU cores
+# Parallelism: honor host MAKEFLAGS -j / jobserver. Only pass -j ourselves when
+# none is set (avoids "forced in submake: resetting jobserver mode").
 THREADS=$(nproc --ignore=1)
+case "${MAKEFLAGS-}" in
+    *-j*|*"--jobserver"*) JOBS= ;;
+    *) JOBS="-j$THREADS" ;;
+esac
 DATE_CMD="date +%H:%M:%S"
 
 echo "      ____________  "
@@ -45,30 +50,41 @@ echo "   LifeboatLinux.efi  "
 echo "----------------------------------------------------"
 echo -e "Checking root filesystem\n"
 
-# Clearing apk cache
-if [ "$(ls -A $CACHEPATH)" ]; then
+# Never prompt (root-owned apk cache from doas chroot is write-protected for us)
+if [ -d "$CACHEPATH" ] && [ -n "$(ls -A "$CACHEPATH" 2>/dev/null)" ]; then
     echo -e "Apk cache folder is not empty: $CACHEPATH \nRemoving cache...\n"
-    rm $CACHEPATH*
+    rm -rf "$CACHEPATH"/* "$CACHEPATH"/.[!.]* 2>/dev/null || true
+    # If still there (root-owned), escalate
+    if [ -n "$(ls -A "$CACHEPATH" 2>/dev/null)" ]; then
+        if command -v doas >/dev/null 2>&1; then
+            doas rm -rf "$CACHEPATH"/*
+        elif command -v sudo >/dev/null 2>&1; then
+            sudo rm -rf "$CACHEPATH"/*
+        else
+            echo "ERROR: cannot remove root-owned apk cache; re-run with doas/sudo" >&2
+            exit 1
+        fi
+    fi
 fi
+
+# Leftover apk transaction staging files (can be 100MB+) — never ship these
+rm -rf "$ROOTFS"/usr/lib/.apk.*
 
 # Remove shell history
-if [ -f $SHELLHISTORY ]; then
-    echo -e "Shell history found: $SHELLHISTORY \nRemoving history file...\n"
-    rm $SHELLHISTORY
-fi
+rm -f "$SHELLHISTORY"
 
 # Clearing kernel modules folder
-mkdir -p $MODULESPATH
-if [ "$(ls -A $MODULESPATH)" ]; then
+mkdir -p "$MODULESPATH"
+if [ -n "$(ls -A "$MODULESPATH" 2>/dev/null)" ]; then
     echo -e "Kernel modules folder is not empty: $MODULESPATH \nRemoving modules...\n"
-    rm -r $MODULESPATH*
+    rm -rf "$MODULESPATH"/*
 fi
 
 # Removing dev bindings
-if [ -e $DEVURANDOM ]; then
+if [ -e "$DEVURANDOM" ]; then
     echo -e "/dev/ bindings found: $DEVURANDOM. Unmounting...\n"
-    umount $DEVURANDOM || echo -e "Not mounted. \n"
-    rm $DEVURANDOM
+    umount "$DEVURANDOM" || echo -e "Not mounted. \n"
+    rm -f "$DEVURANDOM"
 fi
 
 ## Check if console character file exist
@@ -89,44 +105,64 @@ echo -e "Uncompressed root filesystem size WITHOUT kernel modules: $(du -sh $ROO
 
 cd $KERNELPATH
 
+# ccache: put compiler wrappers first when the host has them installed.
+if command -v ccache >/dev/null 2>&1; then
+	for _ccache_bin in /usr/lib/ccache/bin /usr/lib/ccache /usr/lib64/ccache; do
+		if [ -d "$_ccache_bin" ]; then
+			PATH="$_ccache_bin:$PATH"
+			export PATH
+			break
+		fi
+	done
+	# Fallback when wrappers are missing but ccache binary exists
+	case "$(command -v gcc)" in
+		*/ccache/*) ;;
+		*)
+			export CC="ccache ${CC:-gcc}"
+			export HOSTCC="ccache ${HOSTCC:-gcc}"
+			;;
+	esac
+	echo "ccache enabled"
+else
+	echo "ccache not found on host — install it (e.g. apk add ccache) for faster rebuilds"
+fi
+
+
 # Wipe initramfs build cache — forces regeneration from current rootfs state
-# (otherwise stale Makefile rules from a prior failed build reference old paths)
 rm -f usr/initramfs_data.cpio usr/.initramfs_data.cpio.d
 
 ##########################
-# Bulding kernel
-##########################
-echo "----------------------------------------------------"
-echo -e "$(eval $DATE_CMD) Building kernel with initrams using $THREADS threads...\n"
-nice -19 make -s -j$THREADS
-
-##########################
-# Bulding kernel modules
+# Modules first, then one initramfs pack
+# (modules must be in the rootfs before bzImage embeds it)
 ##########################
 
 echo "----------------------------------------------------"
-echo -e "$(eval $DATE_CMD) Building kernel mobules using $THREADS threads...\n"
-nice -19 make -s modules -j$THREADS
+echo -e "$(eval $DATE_CMD) Building kernel modules...\n"
+nice -19 make -s modules_prepare $JOBS
+nice -19 make -s modules $JOBS
 
-# Copying kernel modules in root filesystem
+# depmod -F needs System.map from a linked vmlinux; modules may already
+# have produced it. If not, link once (may pack initramfs early — rare).
+if [ ! -f System.map ]; then
+	echo -e "$(eval $DATE_CMD) Linking vmlinux for System.map...\n"
+	nice -19 make -s System.map $JOBS
+fi
+
 echo "----------------------------------------------------"
-echo -e "$(eval $DATE_CMD)  Copying kernel modules in root filesystem\n"
+echo -e "$(eval $DATE_CMD) Installing kernel modules into root filesystem\n"
 nice -19 make -s modules_install
 echo -e "$(eval $DATE_CMD) Uncompressed root filesystem size WITH kernel modules: $(du -sh $INSTALL_MOD_PATH | cut -f1)\n"
 
-
-# Creating modules.dep
 echo "----------------------------------------------------"
-echo -e "$(eval $DATE_CMD) Copying modules.dep\n"
+echo -e "$(eval $DATE_CMD) Generating modules.dep\n"
 nice -19 depmod -b ../$ROOTFS -F System.map $KERNELVERSION
 
-##########################
-# Bulding kernel
-##########################
-echo "----------------------------------------------------"
-echo -e "$(eval $DATE_CMD) Building kernel with initrams using $THREADS threads...\n"
-nice -19 make -s -j$THREADS
+# Force initramfs regen now that modules are in the rootfs
+rm -f usr/initramfs_data.cpio usr/.initramfs_data.cpio.d
 
+echo "----------------------------------------------------"
+echo -e "$(eval $DATE_CMD) Building kernel with initramfs...\n"
+nice -19 make -s $JOBS
 
 ##########################
 # Get builded file

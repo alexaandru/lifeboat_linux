@@ -1,0 +1,29 @@
+#!/sbin/openrc-run
+description="Create /run/user/<uid> for lifeboat (no logind)"
+name="Lifeboat XDG runtime dir"
+
+# Do NOT need localmount — that service is not in our runlevels, so
+# "need localmount" prevented this from ever starting.
+depend() {
+	after devfs
+	before userscripts
+}
+
+start() {
+	ebegin "Creating XDG runtime directories"
+	# /run is present on the initramfs root (often tmpfs); create as root
+	mkdir -p /run/user
+	chmod 755 /run/user
+	if id lifeboat >/dev/null 2>&1; then
+		uid=$(id -u lifeboat)
+		gid=$(id -g lifeboat)
+		mkdir -p "/run/user/$uid"
+		chown "$uid:$gid" "/run/user/$uid"
+		chmod 700 "/run/user/$uid"
+	fi
+	eend $?
+}
+
+stop() {
+	return 0
+}
