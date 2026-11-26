@@ -1,0 +1,39 @@
+# Runtime GUI set — install with:  gui
+# or:  apk add -t gui $(grep -vE '^\s*(#|$)' /etc/apk/world.gui)
+#
+# Edge main + community + testing. No private repos.
+
+# Compositor + shell + terminal
+mangowm
+noctalia
+ghostty
+
+# GPU
+mesa-dri-gallium
+mesa-egl
+mesa-gbm
+mesa-gl
+
+# Session / device management (noctalia wants elogind+polkit)
+seatd
+seatd-openrc
+dbus
+dbus-openrc
+elogind
+elogind-openrc
+polkit
+eudev
+eudev-openrc
+
+# Bluetooth mouse (btusb/uhid modules are force-loaded via /etc/modules)
+bluez
+bluez-openrc
+linux-firmware-mediatek
+
+# AMDGPU firmware for KMS / Wayland
+linux-firmware-amdgpu
+
+# Input + fonts
+libinput
+xkeyboard-config
+ttf-dejavu

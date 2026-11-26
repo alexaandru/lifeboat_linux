@@ -3,3 +3,8 @@ r8152
 cdc_ether
 asix
 ax88179_178a
+
+# Bluetooth — USB transport + MediaTek firmware loader + userspace HID (BLE mice)
+btusb
+btmtk
+uhid

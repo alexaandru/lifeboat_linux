@@ -8,7 +8,7 @@ for i in CODE VARS; do
     fi
 done
 
-qemu-system-x86_64 -m 1G -enable-kvm \
+qemu-system-x86_64 -m 6G -enable-kvm \
     -machine q35,smm=on \
     -drive if=pflash,format=raw,readonly=on,file=vm/OVMF/OVMF_CODE.fd \
     -drive if=pflash,format=raw,file=vm/OVMF/OVMF_VARS.fd \
