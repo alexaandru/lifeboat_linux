@@ -13,6 +13,9 @@ echo "127.0.0.1     $HOSTNAME   $HOSTNAME" >> build/alpine-minirootfs/etc/hosts
 
 # Install custom services
 cp -p zfiles/services/* ./build/alpine-minirootfs/etc/init.d/
+for svc in zfiles/services/*; do
+	chmod +x "./build/alpine-minirootfs/etc/init.d/$(basename "$svc")"
+done
 
 # Enable services (devtmpfs + OpenRC devfs/hwdrivers; no eudev/haveged)
 mkdir -p ./build/alpine-minirootfs/etc/runlevels/sysinit \
@@ -85,14 +88,14 @@ mkdir -p build/alpine-minirootfs/usr/local/bin
 cat zfiles/shw > build/alpine-minirootfs/usr/local/bin/shw
 chmod +x build/alpine-minirootfs/usr/local/bin/shw
 
-# Runtime GUI: world list + helper (packages installed later via `gui`)
+# Runtime GUI: edge repos + setup-gui (packages installed later on a live system)
 mkdir -p build/alpine-minirootfs/etc/apk
-cp zfiles/apk/world.gui build/alpine-minirootfs/etc/apk/world.gui
 cp zfiles/apk/repositories build/alpine-minirootfs/etc/apk/repositories
-cp zfiles/bin/gui build/alpine-minirootfs/usr/local/bin/gui
-chmod +x build/alpine-minirootfs/usr/local/bin/gui
+cp zfiles/bin/setup-gui build/alpine-minirootfs/usr/local/bin/setup-gui
+chmod +x build/alpine-minirootfs/usr/local/bin/setup-gui
 mkdir -p build/alpine-minirootfs/etc/bluetooth
 cp zfiles/bluetooth.conf build/alpine-minirootfs/etc/bluetooth/main.conf
+
 
 # Mango config from the build host ($XDG_CONFIG_HOME/mango) → lifeboat (+ root backup)
 MANGO_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/mango"
@@ -105,6 +108,10 @@ for home in build/alpine-minirootfs/home/lifeboat build/alpine-minirootfs/root; 
 	mkdir -p "$home/.config"
 	rm -rf "$home/.config/mango"
 	cp -a "$MANGO_CFG" "$home/.config/mango"
+	# Rewrite host XDG_CONFIG_HOME paths (e.g. ~/Personal/Config/mango/) to ~/.config/mango/
+	if [ -f "$home/.config/mango/config.conf" ]; then
+		sed -i 's|~/Personal/Config/mango/|~/.config/mango/|g' "$home/.config/mango/config.conf"
+	fi
 done
 echo "Copied mango config from $MANGO_CFG"
 
@@ -134,11 +141,15 @@ for g in wheel video audio input netdev seat; do
 	addgroup lifeboat "$g" 2>/dev/null || true
 done
 
-# Under unshare -mr only uid 0 is mapped; chown to 1000 often fails.
-# Host build user is typically uid 1000, matching lifeboat — leave ownership as-is.
 mkdir -p /home/lifeboat
-chown -R lifeboat:lifeboat /home/lifeboat 2>/dev/null || true
+# Do NOT chown here. unshare -mr only maps uid 0, so chown lifeboat → root
+# in the packed rootfs and ~ is unwritable after boot.
 EOF
+
+# Ensure /home/lifeboat exists; boot-time sysinit service xdg-runtime chowns it
+# to lifeboat on tmpfs (gen_initramfs.sh remaps CONFIG_INITRAMFS_ROOT_UID=1000 -> 0).
+mkdir -p build/alpine-minirootfs/home/lifeboat
+chmod 755 build/alpine-minirootfs/home/lifeboat
 
 # /tmp must be world-writable sticky (build host uid ownership is 755 otherwise)
 mkdir -p ./build/alpine-minirootfs/tmp

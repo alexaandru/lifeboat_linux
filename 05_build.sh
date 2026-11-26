@@ -139,6 +139,12 @@ rm -f usr/initramfs_data.cpio usr/.initramfs_data.cpio.d
 echo "----------------------------------------------------"
 echo -e "$(eval $DATE_CMD) Building kernel modules...\n"
 nice -19 make -s modules_prepare $JOBS
+# Keep vmlinux.symvers in sync with .config before modpost (prevents "exported
+# twice, previous export was in vmlinux" when switching a driver from =y to =m).
+if [ ! -f vmlinux.symvers ] || [ .config -nt vmlinux.symvers ]; then
+	echo -e "$(eval $DATE_CMD) Linking vmlinux (config changed)...\n"
+	nice -19 make -s vmlinux $JOBS
+fi
 nice -19 make -s modules $JOBS
 
 # depmod -F needs System.map from a linked vmlinux; modules may already

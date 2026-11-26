@@ -26,7 +26,7 @@ help: ## Show targets (default)
 		'  make KERNEL_VER=7.2.15 build  Pin kernel (else latest stable)' \
 		'  make boot                  QEMU serial (existing EFI, no rebuild)' \
 		'  make test                  OVMF + ESP (existing EFI, no rebuild)' \
-		'  (runtime GUI)              after boot + network: gui' \
+		'  (runtime GUI)              after boot + network: doas setup-gui' \
 		'' \
 		'Targets:'
 	@awk 'BEGIN {FS = ":.*## "}; /^[a-zA-Z0-9_-]+:.*?## / {printf "  %-18s %s\n", $$1, $$2}' \

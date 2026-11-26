@@ -20,6 +20,12 @@ start() {
 		mkdir -p "/run/user/$uid"
 		chown "$uid:$gid" "/run/user/$uid"
 		chmod 700 "/run/user/$uid"
+		# Fix /home/lifeboat ownership on tmpfs: kernel gen_initramfs.sh maps
+		# CONFIG_INITRAMFS_ROOT_UID (typically 1000, colliding with lifeboat) to 0.
+		if [ -d /home/lifeboat ]; then
+			chown -R "$uid:$gid" /home/lifeboat
+			chmod 755 /home/lifeboat
+		fi
 	fi
 	eend $?
 }

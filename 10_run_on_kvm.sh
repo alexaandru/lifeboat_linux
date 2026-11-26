@@ -15,5 +15,6 @@ qemu-system-x86_64 -m 6G -enable-kvm \
     -drive format=raw,file=vm/disk.img \
     -netdev user,id=net0 \
     -device e1000,netdev=net0 \
-    -vga qxl \
-    -display gtk,show-cursor=on "$@"
+    -device virtio-vga-gl \
+    -device virtio-tablet-pci \
+    -display gtk,gl=on "$@"

@@ -11,6 +11,9 @@ for bl in /sys/class/backlight/*/brightness; do
     max=$(cat "${bl%/brightness}/max_brightness" 2>/dev/null) && echo "$max" > "$bl" 2>/dev/null
 done
 
+# Default libseat to seatd so manual `dbus-run-session -- mango` works too.
+export LIBSEAT_BACKEND="${LIBSEAT_BACKEND:-seatd}"
+
 # XDG runtime dir under /run/user/<uid>. OpenRC xdg-runtime creates it as
 # root; if missing (service order), use passwordless doas — never /tmp.
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
@@ -48,11 +51,13 @@ if [ "$(tty)" = "/dev/ttyS0" ]; then
     [ -n "$rows" ] && [ -n "$cols" ] && stty rows "$rows" cols "$cols"
 fi
 
-# Auto-start mango on tty1 when installed (`gui`). Require seatd so a failed
+# Auto-start mango on tty1 after `setup-gui`. Require seatd socket so a failed
 # compositor does not respawn-loop the autologin getty.
 if [ "$(tty)" = "/dev/tty1" ] && [ -z "$WAYLAND_DISPLAY" ] && \
    command -v mango >/dev/null 2>&1 && \
    [ -S /run/seatd.sock ]; then
 	export LIBSEAT_BACKEND="${LIBSEAT_BACKEND:-seatd}"
+	export XDG_SESSION_TYPE=wayland
 	exec dbus-run-session -- mango
 fi
+
