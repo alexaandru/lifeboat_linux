@@ -6,6 +6,9 @@ ROOT=build/alpine-minirootfs
 # Need resolv.conf at this step to be able to run apk
 cat zfiles/resolv.conf >"$ROOT/etc/resolv.conf"
 
+# Edge main + community + testing (GUI packages live in testing/community).
+cp zfiles/apk/repositories "$ROOT/etc/apk/repositories"
+
 # Prefer real root for chroot: under unshare, apk cannot set owners on
 # setuid helpers (dbus-daemon-launch-helper, wall, unix_chkpwd) and leaves
 # "N errors" stuck in the package DB. Fall back to userns + clear those flags.

@@ -17,6 +17,13 @@ cp -p zfiles/services/* ./build/alpine-minirootfs/etc/init.d/
 # Enable services (devtmpfs + OpenRC devfs/hwdrivers; no eudev/haveged)
 mkdir -p ./build/alpine-minirootfs/etc/runlevels/sysinit \
 	./build/alpine-minirootfs/etc/runlevels/boot
+# Drop stale links from older builds (udev/haveged) so OpenRC does not warn
+rm -f ./build/alpine-minirootfs/etc/runlevels/sysinit/udev \
+	./build/alpine-minirootfs/etc/runlevels/sysinit/udev-trigger \
+	./build/alpine-minirootfs/etc/runlevels/sysinit/udev-settle \
+	./build/alpine-minirootfs/etc/runlevels/sysinit/haveged \
+	./build/alpine-minirootfs/etc/runlevels/sysinit/mdev \
+	./build/alpine-minirootfs/etc/runlevels/sysinit/networking
 ln -fs /etc/init.d/devfs ./build/alpine-minirootfs/etc/runlevels/sysinit/devfs
 ln -fs /etc/init.d/dmesg ./build/alpine-minirootfs/etc/runlevels/sysinit/dmesg
 ln -fs /etc/init.d/syslog ./build/alpine-minirootfs/etc/runlevels/sysinit/syslog
@@ -78,6 +85,29 @@ mkdir -p build/alpine-minirootfs/usr/local/bin
 cat zfiles/shw > build/alpine-minirootfs/usr/local/bin/shw
 chmod +x build/alpine-minirootfs/usr/local/bin/shw
 
+# Runtime GUI: world list + helper (packages installed later via `gui`)
+mkdir -p build/alpine-minirootfs/etc/apk
+cp zfiles/apk/world.gui build/alpine-minirootfs/etc/apk/world.gui
+cp zfiles/apk/repositories build/alpine-minirootfs/etc/apk/repositories
+cp zfiles/bin/gui build/alpine-minirootfs/usr/local/bin/gui
+chmod +x build/alpine-minirootfs/usr/local/bin/gui
+mkdir -p build/alpine-minirootfs/etc/bluetooth
+cp zfiles/bluetooth.conf build/alpine-minirootfs/etc/bluetooth/main.conf
+
+# Mango config from the build host ($XDG_CONFIG_HOME/mango) → lifeboat (+ root backup)
+MANGO_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/mango"
+if [ ! -d "$MANGO_CFG" ]; then
+	echo "ERROR: mango config not found at $MANGO_CFG" >&2
+	echo "       Set XDG_CONFIG_HOME or create that directory, then re-run." >&2
+	exit 1
+fi
+for home in build/alpine-minirootfs/home/lifeboat build/alpine-minirootfs/root; do
+	mkdir -p "$home/.config"
+	rm -rf "$home/.config/mango"
+	cp -a "$MANGO_CFG" "$home/.config/mango"
+done
+echo "Copied mango config from $MANGO_CFG"
+
 # Remove unused top-level directories (keep home for lifeboat)
 rmdir -p build/alpine-minirootfs/{mnt,media,opt,srv} 2>/dev/null || true
 
@@ -116,4 +146,3 @@ chmod 1777 ./build/alpine-minirootfs/tmp
 
 # create login.defs to avoid errors
 touch ./build/alpine-minirootfs/etc/login.defs
-

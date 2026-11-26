@@ -22,7 +22,6 @@ if [ ! -d "$XDG_RUNTIME_DIR" ]; then
 	fi
 fi
 
-
 for script in /etc/profile.d/*.sh ; do
 	if [ -r "$script" ] ; then
 		. "$script"
@@ -49,7 +48,7 @@ if [ "$(tty)" = "/dev/ttyS0" ]; then
     [ -n "$rows" ] && [ -n "$cols" ] && stty rows "$rows" cols "$cols"
 fi
 
-# Auto-start mango only on tty1 when installed. Require seatd so a failed
+# Auto-start mango on tty1 when installed (`gui`). Require seatd so a failed
 # compositor does not respawn-loop the autologin getty.
 if [ "$(tty)" = "/dev/tty1" ] && [ -z "$WAYLAND_DISPLAY" ] && \
    command -v mango >/dev/null 2>&1 && \
