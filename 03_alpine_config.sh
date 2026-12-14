@@ -136,23 +136,22 @@ mkdir -p build/alpine-minirootfs/etc/bluetooth
 cp zfiles/bluetooth.conf build/alpine-minirootfs/etc/bluetooth/main.conf
 
 
-# Mango config from the build host ($XDG_CONFIG_HOME/mango) → lifeboat (+ root backup)
+# Optional mango config from the build host → lifeboat (+ root backup)
 MANGO_CFG="${XDG_CONFIG_HOME:-$HOME/.config}/mango"
-if [ ! -d "$MANGO_CFG" ]; then
-	echo "ERROR: mango config not found at $MANGO_CFG" >&2
-	echo "       Set XDG_CONFIG_HOME or create that directory, then re-run." >&2
-	exit 1
+if [ -d "$MANGO_CFG" ]; then
+	for home in build/alpine-minirootfs/home/lifeboat build/alpine-minirootfs/root; do
+		mkdir -p "$home/.config"
+		rm -rf "$home/.config/mango"
+		cp -a "$MANGO_CFG" "$home/.config/mango"
+		# Rewrite host paths (e.g. ~/Personal/Config/mango/) to ~/.config/mango/
+		if [ -f "$home/.config/mango/config.conf" ]; then
+			sed -i 's|~/Personal/Config/mango/|~/.config/mango/|g' "$home/.config/mango/config.conf"
+		fi
+	done
+	echo "Copied mango config from $MANGO_CFG"
+else
+	echo "NOTE: no mango config at $MANGO_CFG (skipping)"
 fi
-for home in build/alpine-minirootfs/home/lifeboat build/alpine-minirootfs/root; do
-	mkdir -p "$home/.config"
-	rm -rf "$home/.config/mango"
-	cp -a "$MANGO_CFG" "$home/.config/mango"
-	# Rewrite host XDG_CONFIG_HOME paths (e.g. ~/Personal/Config/mango/) to ~/.config/mango/
-	if [ -f "$home/.config/mango/config.conf" ]; then
-		sed -i 's|~/Personal/Config/mango/|~/.config/mango/|g' "$home/.config/mango/config.conf"
-	fi
-done
-echo "Copied mango config from $MANGO_CFG"
 
 # Remove unused top-level directories (keep home for lifeboat)
 rmdir -p build/alpine-minirootfs/{mnt,media,opt,srv} 2>/dev/null || true

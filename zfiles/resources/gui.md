@@ -32,9 +32,9 @@ tty2–6 stay plain consoles.
 
 ### Config
 
-Mango config is copied at **build** from `$XDG_CONFIG_HOME/mango` into
-`/home/lifeboat/.config/mango` (and `/root/.config/mango`). Rebuild after
-editing the host config.
+If `$XDG_CONFIG_HOME/mango` exists at **build**, it is copied into
+`/home/lifeboat/.config/mango` (and `/root/.config/mango`). Missing config
+skips the copy. Rebuild after editing the host config.
 
 
 ### Troubleshooting
