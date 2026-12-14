@@ -42,7 +42,7 @@ apk_add() {
 apk_add \
     openrc busybox-openrc \
     consolefont-spleen nano nano-syntax \
-    doas \
+    doas agetty \
     parted efibootmgr gptfdisk \
     cryptsetup dmraid mdadm \
     iwd iw wpa_supplicant wireless-regdb \
@@ -71,9 +71,43 @@ set -e
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 summary=$(apk info 2>&1 | tail -1)
 echo "$summary" | grep -qi error && { echo "ERROR: apk still reports failures: $summary" >&2; exit 1; }
-for p in openrc nano doas parted cryptsetup; do
+for p in openrc nano doas agetty parted cryptsetup; do
 	apk info -e "$p" >/dev/null || { echo "ERROR: missing $p" >&2; exit 1; }
 done
 count=$(apk info 2>/dev/null | grep -c .)
 echo "apk OK ($count packages installed)"
 EOF
+
+# Real-root apk leaves root-owned paths; hand the tree back to the builder so
+# 03/05 can overlay and pack without root. Initramfs remaps build-uid → 0.
+# Linux clears setuid on chown — restore doas after reclaim (needed for guest).
+restore_setuid() {
+	# Prefer host root: build user cannot set the setuid bit.
+	if [ "$(id -u)" -eq 0 ]; then
+		chmod 4755 "$ROOT/usr/bin/doas"
+	elif command -v doas >/dev/null 2>&1 && doas -n true >/dev/null 2>&1; then
+		doas chmod 4755 "$ROOT/usr/bin/doas"
+	elif command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+		sudo chmod 4755 "$ROOT/usr/bin/doas"
+	else
+		# Userns install: chmod as mapped root (mode sticks on the inode).
+		unshare -mr chmod 4755 "$ROOT/usr/bin/doas"
+	fi
+}
+if [ "$(id -u)" -ne 0 ] && [ ! -w "$ROOT/etc/init.d" ]; then
+	uid=$(id -u)
+	gid=$(id -g)
+	if command -v doas >/dev/null 2>&1 && doas -n true >/dev/null 2>&1; then
+		doas chown -R "$uid:$gid" "$ROOT"
+	elif command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+		sudo chown -R "$uid:$gid" "$ROOT"
+	fi
+fi
+if [ -f "$ROOT/usr/bin/doas" ] && [ ! -u "$ROOT/usr/bin/doas" ]; then
+	restore_setuid
+fi
+# Fail the stage if guest doas would be useless
+[ -u "$ROOT/usr/bin/doas" ] || {
+	echo "ERROR: $ROOT/usr/bin/doas missing setuid (doas would fail in the guest)" >&2
+	exit 1
+}

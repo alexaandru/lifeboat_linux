@@ -4,7 +4,7 @@ set -e
 # Alpine edge minirootfs (dynamic) + kernel.org latest non-EOL stable (dynamic).
 # Pin the kernel with KERNEL_VER=7.3.6 or KERNEL_VER=linux-7.3.6.
 
-alpineedgeurl="https://dl-cdn.alpinelinux.org/alpine/edge/releases/x86_64"
+alpineedgeurl="https://cdn.alpinelinux.org/alpine/edge/releases/x86_64"
 
 # KERNEL_VER: unset → latest non-EOL stable from kernel.org
 #            set to e.g. 7.3.6 or linux-7.3.6 to pin
@@ -44,7 +44,7 @@ cd build
 
 if [ ! -d alpine-minirootfs ]; then
 	alpineminirootfsfile=$(wget -qO- "$alpineedgeurl/latest-releases.yaml" |
-		grep -oE 'alpine-minirootfs-[0-9]+-x86_64\.tar\.gz' | head -n1)
+		grep -oE 'alpine-minirootfs-[0-9][^[:space:]]*-x86_64\.tar\.gz' | head -n1)
 	[ -n "$alpineminirootfsfile" ] || {
 		echo "ERROR: could not resolve edge minirootfs filename" >&2
 		exit 1
